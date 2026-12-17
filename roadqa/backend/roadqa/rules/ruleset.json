@@ -1,0 +1,477 @@
+{
+ "ruleset_id": "manual-main-v1.2+vlc-2025-09-10",
+ "status": "PARTIAL: reconciled to the supplied R1 training manual; live dataset schema and referenced cuboid/decision-tree material remain required.",
+ "tolerance_m": 0.05,
+ "ground_return_max_m": [
+  50,
+  60
+ ],
+ "uturn_min_gap_m": 8.0,
+ "link_rules": {
+  "vlc_to_lane_line": {
+   "required": [
+    "passable",
+    "lane_line_side"
+   ],
+   "side_values": [
+    "right",
+    "left",
+    "other"
+   ]
+  },
+  "vlc_to_road_edge_like": {
+   "required": [
+    "lane_line_side"
+   ],
+   "forbidden": [
+    "passable"
+   ],
+   "side_values": [
+    "right",
+    "left",
+    "other"
+   ]
+  },
+  "reverse_expected": [],
+  "reverse_validation_enabled": false,
+  "passable_fill_consistency_enabled": true,
+  "conditional_vlc_connections": [
+   ["none", "none"],
+   ["sharrow", "none"],
+   ["none", "sharrow"],
+   ["sharrow", "bike"],
+   ["bike", "sharrow"],
+   ["hov", "none"],
+   ["none", "hov"]
+  ]
+ },
+ "classes": {
+  "ground_return_label_zone": {
+   "geometry": "polygon",
+   "section": "5.1",
+   "attributes": {}
+  },
+  "no_label_zone": {
+   "geometry": "polygon",
+   "section": "5.2",
+   "attributes": {},
+   "aliases": [
+    "no_label_zone_ltd"
+   ]
+  },
+  "no_label_zone_ltd": {
+   "geometry": "polygon",
+   "section": "5.2",
+   "attributes": {}
+  },
+  "road_edge": {
+   "geometry": "polyline",
+   "section": "6.3",
+   "attributes": {
+    "ped_crossing": {
+     "type": "yesno",
+     "required": true
+    },
+    "estimation": {
+     "type": "yesno",
+     "required": true
+    },
+    "road_edge_color": {
+     "type": "enum",
+     "values": [
+      "none",
+      "red",
+      "yellow",
+      "blue",
+      "green",
+      "white",
+      "other",
+      "unknown"
+     ],
+     "required": false
+    },
+    "transition_non_paved_side_type": {
+     "type": "enum",
+     "values": [
+      "unpaved_drivable",
+      "unpaved_non-drivable",
+      "other"
+     ],
+     "required": true,
+     "confirm_values": [
+      "unpaved_drivable",
+      "other"
+     ]
+    },
+    "driveway": {
+     "type": "yesno",
+     "required": true
+    }
+   }
+  },
+  "curb": {
+   "geometry": "polyline",
+   "section": "6.2",
+   "attributes": {
+    "ped_crossing": {
+     "type": "yesno",
+     "required": true
+    },
+    "estimation": {
+     "type": "yesno",
+     "required": true
+    },
+    "road_edge_color": {
+     "type": "enum",
+     "values": [
+      "none",
+      "red",
+      "yellow",
+      "blue",
+      "green",
+      "white",
+      "other",
+      "unknown"
+     ],
+     "required": false
+    }
+   }
+  },
+  "barrier": {
+   "geometry": "polyline",
+   "section": "6.4",
+   "attributes": {
+    "ped_crossing": {
+     "type": "yesno",
+     "required": true
+    },
+    "estimation": {
+     "type": "yesno",
+     "required": true
+    },
+    "road_edge_color": {
+     "type": "enum",
+     "values": [
+      "none",
+      "red",
+      "yellow",
+      "blue",
+      "green",
+      "white",
+      "other",
+      "unknown"
+     ],
+     "required": false
+    },
+    "type": {
+     "type": "enum",
+     "values": [
+      "barrier",
+      "bollard"
+     ],
+     "required": true
+    }
+   }
+  },
+  "lane_line": {
+   "geometry": "polyline",
+   "section": "7.1",
+   "attributes": {
+    "fill": {
+     "type": "enum",
+     "values": [
+      "solid",
+      "dashed",
+      "short_dashed",
+      "double_solid",
+      "double_dashed",
+      "double_short_dashed",
+      "double_dashed_solid",
+      "other"
+     ],
+     "required": true,
+     "confirm_values": [
+      "other"
+     ]
+    },
+    "color": {
+     "type": "enum",
+     "values": [
+      "yellow",
+      "white",
+      "blue",
+      "red"
+     ],
+     "required": true
+    },
+    "botts_dots": {
+     "type": "yesno",
+     "required": true
+    },
+    "estimation": {
+     "type": "yesno",
+     "required": true
+    }
+   }
+  },
+  "stop_limit_line": {
+   "geometry": "polyline",
+   "section": "7.2",
+   "attributes": {
+    "yield": {
+     "type": "yesno",
+     "required": true
+    },
+    "estimation": {
+     "type": "yesno",
+     "required": true
+    }
+   }
+  },
+  "parking_lane": {
+   "geometry": "polyline",
+   "section": "7.3",
+   "attributes": {}
+  },
+  "parking_divider": {
+   "geometry": "polyline",
+   "section": "7.3",
+   "attributes": {}
+  },
+  "virtual_lane_center": {
+   "geometry": "polyline",
+   "section": "8.1",
+   "attributes": {
+    "DoT": {
+     "type": "enum",
+     "values": [
+      "uni-directional",
+      "bi-directional",
+      "reversible"
+     ],
+     "required": true
+    },
+    "conditional_type": {
+     "type": "enum",
+     "values": [
+      "none",
+      "bike",
+      "sharrow",
+      "bus_taxi",
+      "hov",
+      "ped",
+      "shared_transit"
+     ],
+     "required": true
+    },
+    "temporary": {
+     "type": "yesno",
+     "required": true
+    },
+    "estimation": {
+     "type": "yesno",
+     "required": false
+    }
+   }
+  },
+  "crosswalk": {
+   "geometry": "polygon",
+   "section": "9.1",
+   "attributes": {
+    "surface": {
+     "type": "enum",
+     "values": [
+      "flat",
+      "raised"
+     ],
+     "required": true
+    },
+    "estimation": {
+     "type": "yesno",
+     "required": true
+    }
+   }
+  },
+  "intersection": {
+   "geometry": "polygon",
+   "section": "9.2",
+   "attributes": {
+    "type": {
+     "type": "enum",
+     "values": [
+      "none",
+      "park_entrance"
+     ],
+     "required": true
+    }
+   }
+  },
+  "painted_median": {
+   "geometry": "polygon",
+   "section": "9.3",
+   "attributes": {
+    "color": {
+     "type": "enum",
+     "values": [
+      "white",
+      "yellow"
+     ],
+     "required": true
+    },
+    "estimation": {
+     "type": "yesno",
+     "required": true
+    }
+   }
+  },
+  "speed_bump": {
+   "geometry": "polygon",
+   "section": "9.4",
+   "attributes": {
+    "surface": {
+     "type": "enum",
+     "values": [
+      "raised",
+      "dip"
+     ],
+     "required": true
+    }
+   }
+  },
+  "keep_clear": {
+   "geometry": "polygon",
+   "section": "9.5",
+   "attributes": {
+    "type": {
+     "type": "enum",
+     "values": [
+      "keep_clear",
+      "railroad",
+      "bus_stop"
+     ],
+     "required": true
+    }
+   }
+  },
+  "parking_stall": {
+   "geometry": "polygon",
+   "section": "9.6",
+   "attributes": {
+    "type": {
+     "type": "enum",
+     "values": [
+      "none",
+      "disabled_parking",
+      "bike_parking",
+      "special",
+      "other"
+     ],
+     "required": true,
+     "confirm_values": [
+      "special"
+     ]
+    },
+    "occupancy": {
+     "type": "enum",
+     "values": [
+      "free",
+      "occupied"
+     ],
+     "required": true
+    },
+    "estimation": {
+     "type": "yesno",
+     "required": true,
+     "min_batch": 103
+    }
+   }
+  },
+  "parallel_parking": {
+   "geometry": "polygon",
+   "section": "9.6",
+   "attributes": {}
+  },
+  "arrow": {
+   "geometry": "any",
+   "section": "10",
+   "attributes": {
+    "direction": {
+     "type": "multi_enum",
+     "required": true,
+     "values": [
+      "straight",
+      "left",
+      "double_left",
+      "right",
+      "double_right",
+      "u-turn",
+      "u-turn_left",
+      "left_straight",
+      "right_straight",
+      "left_right",
+      "left_right_straight",
+      "veer_left",
+      "veer_right",
+      "merge_left",
+      "merge_right",
+      "roundabout"
+     ]
+    }
+   }
+  },
+  "lane_type": {
+   "geometry": "any",
+   "section": "10",
+   "attributes": {
+    "type": {
+     "type": "enum",
+     "values": [
+      "bus_taxi",
+      "bike",
+      "hov",
+      "sharrow",
+      "ped",
+      "other"
+     ],
+     "required": true
+    }
+   }
+  },
+  "route": {
+   "geometry": "any",
+   "section": "10",
+   "attributes": {}
+  },
+  "railroad": {
+   "geometry": "any",
+   "section": "10",
+   "attributes": {}
+  },
+  "school": {
+   "geometry": "any",
+   "section": "10",
+   "attributes": {}
+  },
+  "other": {
+   "geometry": "any",
+   "section": "10",
+   "attributes": {},
+   "confirm_always": true
+  },
+  "road_segment": {
+   "geometry": "polygon",
+   "section": "11",
+   "attributes": {}
+  },
+  "traffic_light": {
+   "geometry": "cuboid",
+   "section": "12.2",
+   "attributes": {}
+  },
+  "traffic_sign": {
+   "geometry": "cuboid",
+   "section": "12.3",
+   "attributes": {}
+  }
+ }
+}

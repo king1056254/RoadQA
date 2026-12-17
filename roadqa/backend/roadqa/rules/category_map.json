@@ -1,0 +1,58 @@
+{
+ "status": "Category IDs and names are loaded from Segments.ai dataset task_attributes.categories. No IDs are inferred.",
+ "categories": {},
+ "attribute_aliases": {
+  "lane_line": {
+   "lane_line_fill": "fill",
+   "lane_line_color": "color",
+   "lane_line_botts_dot": "botts_dots",
+   "lane_line_estimation": "estimation"
+  },
+  "stop_limit_line": {
+   "stop_limit_yield": "yield",
+   "stop_limit_estimation": "estimation"
+  },
+  "virtual_lane_center": {
+   "vlc_dot": "DoT",
+   "vlc_conditional_type": "conditional_type"
+  },
+  "crosswalk": {
+   "crosswalk_surface": "surface",
+   "crosswalk_estimation": "estimation"
+  },
+  "intersection": {
+   "intersection_type": "type"
+  },
+  "painted_median": {
+   "painted_median_color": "color",
+   "painted_median_estimation": "estimation"
+  },
+  "barrier": {
+   "barrier_type": "type"
+  },
+  "arrow": {
+   "arrow_marking_direction": "direction"
+  }
+ },
+ "ignored_attributes": [
+  "external_uuid",
+  "position",
+  "dimensions",
+  "rotation",
+  "link_object_id"
+ ],
+ "ignored_by_class": {
+  "stop_limit_line": [
+   "stop_limit_fill"
+  ],
+  "arrow": [
+   "arrow_marking_color"
+  ]
+ },
+ "link_attribute_aliases": {
+  "lane_line_passable": "passable"
+ },
+ "dynamic_classes": [
+  "traffic_light"
+ ]
+}
