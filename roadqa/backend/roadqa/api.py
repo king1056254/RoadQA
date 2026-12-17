@@ -1,9 +1,11 @@
 """Private FastAPI service used by the PHP portal for QA and audit-only corrections."""
 from __future__ import annotations
 from contextlib import closing
+import hmac
 import json
+import os
 import sqlite3
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from .engine import run_checks
@@ -13,6 +15,19 @@ from .segments_adapter import SegmentsAdapter, SegmentsUnavailable, SegmentsAPIE
 from .dataset_schema import to_mapping
 from .db import (connect, create_correction_proposal, approve_correction_proposal,
                  list_correction_proposals)
+
+def require_engine_token(authorization: str | None = Header(default=None)) -> None:
+    expected = os.getenv("ROADQA_ENGINE_TOKEN", "")
+    if len(expected) < 32:
+        raise HTTPException(503, "RoadQA engine authentication is not configured")
+    scheme, separator, supplied = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not separator or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(
+            401,
+            "A valid bearer token is required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
 
 app = FastAPI(title="RoadQA AI", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
@@ -38,12 +53,12 @@ def health():
 
 
 @app.get("/api/ruleset")
-def ruleset():
+def ruleset(_: None = Depends(require_engine_token)):
     return load_ruleset()
 
 
 @app.post("/api/validate")
-def validate(req: ValidateRequest):
+def validate(req: ValidateRequest, _: None = Depends(require_engine_token)):
     if len(req.annotations) > 20000:
         raise HTTPException(413, "Too many annotations")
     return run_checks([annotation_from_dict(a) for a in req.annotations], req.batch)
@@ -51,7 +66,7 @@ def validate(req: ValidateRequest):
 
 @app.post("/api/validate-label")
 async def validate_label(label: UploadFile, sample: UploadFile | None = None, batch: int | None = None,
-                         dataset: str | None = None):
+                         dataset: str | None = None, _: None = Depends(require_engine_token)):
     """Upload a Segments.ai label export (and optionally the sample JSON). Needs python-multipart."""
     from .segments_label import normalize_label
     from .sample import parse_sample
@@ -73,7 +88,7 @@ async def validate_label(label: UploadFile, sample: UploadFile | None = None, ba
 
 
 @app.get("/api/segments/schema")
-def segments_schema(dataset: str):
+def segments_schema(dataset: str, _: None = Depends(require_engine_token)):
     try:
         return {"dataset": dataset, **SegmentsAdapter().dataset_schema(dataset)}
     except SegmentsUnavailable as e:
@@ -85,7 +100,8 @@ def segments_schema(dataset: str):
 
 
 @app.get("/api/segments/samples")
-def segments_samples(dataset: str, page: int = 1, per_page: int = 100):
+def segments_samples(dataset: str, page: int = 1, per_page: int = 100,
+                     _: None = Depends(require_engine_token)):
     if page < 1 or per_page < 1 or per_page > 100:
         raise HTTPException(422, "page must be positive and per_page must be between 1 and 100")
     try:
@@ -105,7 +121,7 @@ def segments_samples(dataset: str, page: int = 1, per_page: int = 100):
 
 @app.get("/api/segments/validate")
 def validate_segments_sample(dataset: str, sample_uuid: str, labelset: str = "ground-truth",
-                             batch: int | None = None):
+                             batch: int | None = None, _: None = Depends(require_engine_token)):
     from .segments_label import normalize_label
     try:
         adapter = SegmentsAdapter()
@@ -127,7 +143,7 @@ def validate_segments_sample(dataset: str, sample_uuid: str, labelset: str = "gr
 
 
 @app.post("/api/corrections")
-def propose_correction(req: CorrectionRequest):
+def propose_correction(req: CorrectionRequest, _: None = Depends(require_engine_token)):
     try:
         with closing(connect()) as con:
             proposal_id = create_correction_proposal(
@@ -141,7 +157,7 @@ def propose_correction(req: CorrectionRequest):
 
 
 @app.get("/api/corrections")
-def correction_proposals(limit: int = 50):
+def correction_proposals(limit: int = 50, _: None = Depends(require_engine_token)):
     if limit < 1 or limit > 100:
         raise HTTPException(422, "limit must be between 1 and 100")
     with closing(connect()) as con:
@@ -150,7 +166,7 @@ def correction_proposals(limit: int = 50):
 
 
 @app.post("/api/corrections/{proposal_id}/approve")
-def approve_correction(proposal_id: int, actor: str):
+def approve_correction(proposal_id: int, actor: str, _: None = Depends(require_engine_token)):
     try:
         with closing(connect()) as con:
             approve_correction_proposal(con, proposal_id, actor)

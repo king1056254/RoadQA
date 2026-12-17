@@ -27,9 +27,18 @@ function roadqa_local_config(): array
     if (is_array($config)) {
         return $config;
     }
-    $path = __DIR__ . '/config.php';
-    if (!is_file($path)) {
-        $path = __DIR__ . '/config.local.php';
+    $productionPath = __DIR__ . '/config.php';
+    $localPath = __DIR__ . '/config.local.php';
+    $requestHost = strtolower((string)parse_url(
+        '//' . (string)($_SERVER['HTTP_HOST'] ?? ''),
+        PHP_URL_HOST
+    ));
+    $isLocalHost = in_array($requestHost, ['localhost', '127.0.0.1', '::1'], true)
+        || str_ends_with($requestHost, '.test')
+        || str_ends_with($requestHost, '.localhost');
+    $path = $isLocalHost && is_file($localPath) ? $localPath : $productionPath;
+    if (!is_file($path) && is_file($localPath)) {
+        $path = $localPath;
     }
     if (!is_file($path)) {
         $config = [];
@@ -47,15 +56,17 @@ function roadqa_config_problems(): array
 {
     $problems = [];
     $driver = strtolower(trim(roadqa_env('ROADQA_DB_DRIVER', 'sqlite') ?? 'sqlite'));
-    if ($driver === 'sqlite' && !extension_loaded('pdo_sqlite')) {
-        $problems[] = 'Enable the PHP PDO SQLite extension (pdo_sqlite) or configure the MySQL driver.';
+    if ($driver === 'sqlite') {
+        if (!extension_loaded('pdo_sqlite')) {
+            $problems[] = 'Enable the PHP PDO SQLite extension (pdo_sqlite) or configure the MySQL driver.';
+        }
     } elseif ($driver === 'mysql') {
         if (!extension_loaded('pdo_mysql')) {
             $problems[] = 'Enable the PHP PDO MySQL extension (pdo_mysql) on the web host.';
         }
         foreach (['ROADQA_DB_HOST', 'ROADQA_DB_NAME', 'ROADQA_DB_USER', 'ROADQA_DB_PASSWORD'] as $name) {
             if (roadqa_env($name, '') === '') {
-                $problems[] = 'Set the MySQL connection values in frontend/app/config.php.';
+                $problems[] = 'Set the MySQL connection values in app/config.php.';
                 break;
             }
         }
@@ -67,6 +78,74 @@ function roadqa_config_problems(): array
         $problems[] = 'Set ROADQA_APP_SECRET to a random value of at least 32 characters.';
     }
     return $problems;
+}
+
+function roadqa_setup_mail_problems(): array
+{
+    $problems = [];
+    $username = roadqa_env('ROADQA_MAIL_USERNAME', '') ?? '';
+    $password = roadqa_env('ROADQA_MAIL_PASSWORD', '') ?? '';
+    $host = roadqa_env('ROADQA_MAIL_HOST', '') ?? '';
+    $port = filter_var(roadqa_env('ROADQA_MAIL_PORT', '587'), FILTER_VALIDATE_INT);
+
+    if (filter_var($username, FILTER_VALIDATE_EMAIL) === false) {
+        $problems[] = 'Set ROADQA_MAIL_USERNAME to the Gmail account that sends verification codes.';
+    }
+    if ($password === '') {
+        $problems[] = "Set ROADQA_MAIL_PASSWORD to that account's Google App Password.";
+    }
+    if ($host === '') {
+        $problems[] = 'Set ROADQA_MAIL_HOST to the SMTP server (smtp.gmail.com for Gmail).';
+    }
+    if ($port === false || $port < 1 || $port > 65535) {
+        $problems[] = 'Set ROADQA_MAIL_PORT to a valid SMTP port (587 for Gmail STARTTLS).';
+    }
+    if (!is_file(__DIR__ . '/vendor/autoload.php')) {
+        $problems[] = 'Install the app mail dependency by running composer install in frontend/app.';
+    }
+    return $problems;
+}
+
+function roadqa_setup_default_email(): string
+{
+    return trim(roadqa_env('ROADQA_ADMIN_EMAIL', '') ?? '');
+}
+
+function roadqa_setup_mail_ready(): bool
+{
+    return roadqa_setup_mail_problems() === [];
+}
+
+function roadqa_setup_code_pending(): bool
+{
+    $state = $_SESSION['roadqa_admin_setup_code'] ?? null;
+    if (!is_array($state) || !isset($state['hash'], $state['email'], $state['expires_at'], $state['attempts'])
+        || !is_string($state['hash']) || strlen($state['hash']) !== 64
+        || !is_string($state['email']) || filter_var($state['email'], FILTER_VALIDATE_EMAIL) === false
+        || !is_int($state['expires_at']) || $state['expires_at'] <= time()
+        || !is_int($state['attempts']) || $state['attempts'] >= 5) {
+        unset($_SESSION['roadqa_admin_setup_code']);
+        return false;
+    }
+    return true;
+}
+
+function roadqa_setup_code_email(): ?string
+{
+    return roadqa_setup_code_pending()
+        ? (string)$_SESSION['roadqa_admin_setup_code']['email']
+        : null;
+}
+
+function roadqa_admin_login_uses_smtp_sender(PDO $db): bool
+{
+    $sender = strtolower(trim(roadqa_env('ROADQA_MAIL_USERNAME', '') ?? ''));
+    if (filter_var($sender, FILTER_VALIDATE_EMAIL) === false) {
+        return false;
+    }
+    $query = $db->prepare("SELECT COUNT(*) FROM users WHERE role = 'admin' AND email = :email");
+    $query->execute([':email' => $sender]);
+    return (int)$query->fetchColumn() > 0;
 }
 
 function roadqa_configure_session(): void
@@ -328,7 +407,8 @@ function roadqa_create_sqlite_correction_schema(PDO $db): void
 function roadqa_begin_write_transaction(PDO $db): void
 {
     if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
-        $db->exec('BEGIN IMMEDIATE TRANSACTION');
+        $db->beginTransaction();
+        $db->exec('UPDATE login_attempts SET failures = failures WHERE 0');
         return;
     }
     $db->beginTransaction();
@@ -464,8 +544,8 @@ function roadqa_has_admin(PDO $db): bool
 function roadqa_password_errors(string $password): array
 {
     $errors = [];
-    if (strlen($password) < 12) {
-        $errors[] = 'Use a password with at least 12 characters.';
+    if (strlen($password) < 6) {
+        $errors[] = 'Use a password with at least 6 characters.';
     }
     if (strlen($password) > 1024) {
         $errors[] = 'Password is too long.';

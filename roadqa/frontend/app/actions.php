@@ -18,6 +18,9 @@ function roadqa_post(PDO $db, ?array $user): void
         case 'setup_admin':
             roadqa_setup_admin($db);
             return;
+        case 'send_admin_setup_code':
+            roadqa_send_admin_setup_code($db);
+            return;
         case 'logout':
             roadqa_require_user($user);
             roadqa_logout($db, $user);
@@ -165,16 +168,160 @@ function roadqa_record_failed_login(PDO $db, string $key, ?array $state, int $no
     )->execute([':failures' => $failures, ':locked_until' => $lockedUntil, ':key' => $key]);
 }
 
-function roadqa_setup_admin(PDO $db): void
+function roadqa_send_admin_setup_code(PDO $db): void
 {
-    $setupToken = roadqa_env('ROADQA_ADMIN_SETUP_TOKEN', '');
-    $submittedToken = (string)($_POST['setup_token'] ?? '');
-    if (strlen($setupToken) < 24 || !hash_equals($setupToken, $submittedToken)) {
-        roadqa_flash('error', 'The one-time administrator setup token is invalid or not configured.');
+    if (roadqa_has_admin($db)) {
+        roadqa_redirect('login');
+    }
+    if (!roadqa_setup_mail_ready()) {
+        roadqa_flash('error', 'Email setup is incomplete. Check the private server mail settings.');
         roadqa_redirect('setup');
     }
-    $name = trim((string)($_POST['display_name'] ?? ''));
     $email = strtolower(trim((string)($_POST['email'] ?? '')));
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254) {
+        roadqa_flash('error', 'Enter a valid administrator email address.');
+        roadqa_redirect('setup');
+    }
+    if (!roadqa_allow_admin_setup_email($db, $email, time())) {
+        roadqa_flash('error', 'Please wait before requesting another code, or try again later.');
+        roadqa_redirect('setup');
+    }
+    $code = str_pad((string)random_int(0, 99999999), 8, '0', STR_PAD_LEFT);
+    try {
+        roadqa_send_admin_setup_email($email, $code);
+    } catch (Throwable $error) {
+        error_log('RoadQA setup email delivery failed: ' . get_class($error) . ': ' . $error->getMessage());
+        roadqa_flash('error', 'The verification email could not be sent. Check the private SMTP settings.');
+        roadqa_redirect('setup');
+    }
+    $_SESSION['roadqa_admin_setup_code'] = [
+        'hash' => hash_hmac('sha256', $code, roadqa_env('ROADQA_APP_SECRET', '') ?? ''),
+        'email' => $email,
+        'expires_at' => time() + 600,
+        'attempts' => 0,
+    ];
+    roadqa_flash('success', 'A verification code was sent to the email address you entered.');
+    roadqa_redirect('setup');
+}
+
+function roadqa_allow_admin_setup_email(PDO $db, string $email, int $now): bool
+{
+    $secret = roadqa_env('ROADQA_APP_SECRET', '') ?? '';
+    $ip = (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+    $key = hash_hmac('sha256', "admin-setup-email\0" . strtolower($email) . "\0" . $ip, $secret);
+    $isMysql = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+
+    roadqa_begin_write_transaction($db);
+    try {
+        $insert = $isMysql
+            ? 'INSERT IGNORE INTO login_attempts(attempt_key, failures, window_started_at, locked_until)
+               VALUES(:key, 0, :now, 0)'
+            : 'INSERT OR IGNORE INTO login_attempts(attempt_key, failures, window_started_at, locked_until)
+               VALUES(:key, 0, :now, 0)';
+        $db->prepare($insert)->execute([':key' => $key, ':now' => $now]);
+        $query = $db->prepare(
+            'SELECT failures, window_started_at, locked_until FROM login_attempts WHERE attempt_key = :key'
+            . roadqa_for_update_clause($db)
+        );
+        $query->execute([':key' => $key]);
+        $state = $query->fetch();
+        if (!$state) {
+            throw new RuntimeException('Could not read the administrator setup email rate limit.');
+        }
+
+        $windowStarted = (int)$state['window_started_at'];
+        $failures = (int)$state['failures'];
+        if ($now - $windowStarted >= 3600) {
+            $db->prepare(
+                'UPDATE login_attempts SET failures = 1, window_started_at = :now, locked_until = :next_send
+                 WHERE attempt_key = :key'
+            )->execute([':now' => $now, ':next_send' => $now + 60, ':key' => $key]);
+            $db->commit();
+            return true;
+        }
+        if ((int)$state['locked_until'] > $now) {
+            $db->rollBack();
+            return false;
+        }
+        if ($failures >= 5) {
+            $db->prepare('UPDATE login_attempts SET locked_until = :until WHERE attempt_key = :key')
+                ->execute([':until' => $windowStarted + 3600, ':key' => $key]);
+            $db->commit();
+            return false;
+        }
+        $db->prepare(
+            'UPDATE login_attempts SET failures = failures + 1, locked_until = :next_send
+             WHERE attempt_key = :key'
+        )->execute([':next_send' => $now + 60, ':key' => $key]);
+        $db->commit();
+        return true;
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $error;
+    }
+}
+
+function roadqa_send_admin_setup_email(string $email, string $code): void
+{
+    require_once __DIR__ . '/vendor/autoload.php';
+    $mailer = new \PHPMailer\PHPMailer\PHPMailer(true);
+    $username = trim(roadqa_env('ROADQA_MAIL_USERNAME', '') ?? '');
+    $password = preg_replace('/\s+/', '', roadqa_env('ROADQA_MAIL_PASSWORD', '') ?? '');
+    $mailer->isSMTP();
+    $mailer->Host = roadqa_env('ROADQA_MAIL_HOST', 'smtp.gmail.com') ?? 'smtp.gmail.com';
+    $mailer->SMTPAuth = true;
+    $mailer->Username = $username;
+    $mailer->Password = $password;
+    $mailer->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
+    $mailer->Port = (int)(roadqa_env('ROADQA_MAIL_PORT', '587') ?? '587');
+    $mailer->Timeout = 15;
+    $mailer->CharSet = 'UTF-8';
+    $mailer->setFrom($username, 'RoadQA AI');
+    $mailer->addAddress($email);
+    $mailer->Subject = 'Your RoadQA administrator verification code';
+    $mailer->Body = "Your RoadQA administrator setup code is: {$code}\n\n"
+        . "It expires in 10 minutes and can be used once. If you did not request it, ignore this email.";
+    if (!$mailer->send()) {
+        throw new RuntimeException('The setup verification email was not accepted by the SMTP server.');
+    }
+}
+
+function roadqa_verify_admin_setup_code(string $submittedCode): bool
+{
+    if (!roadqa_setup_code_pending()) {
+        return false;
+    }
+    $state = $_SESSION['roadqa_admin_setup_code'];
+    $expectedHash = hash_hmac(
+        'sha256',
+        $submittedCode,
+        roadqa_env('ROADQA_APP_SECRET', '') ?? ''
+    );
+    if (preg_match('/\A[0-9]{8}\z/', $submittedCode) !== 1
+        || !hash_equals($state['hash'], $expectedHash)) {
+        $state['attempts']++;
+        if ($state['attempts'] >= 5) {
+            unset($_SESSION['roadqa_admin_setup_code']);
+        } else {
+            $_SESSION['roadqa_admin_setup_code'] = $state;
+        }
+        return false;
+    }
+    unset($_SESSION['roadqa_admin_setup_code']);
+    return true;
+}
+
+function roadqa_setup_admin(PDO $db): void
+{
+    $setupEmail = roadqa_setup_code_email();
+    if ($setupEmail === null) {
+        roadqa_flash('error', 'Request a fresh verification code before creating the administrator.');
+        roadqa_redirect('setup');
+    }
+    $email = strtolower($setupEmail);
+    $name = trim((string)($_POST['display_name'] ?? ''));
     $password = (string)($_POST['password'] ?? '');
     $confirmation = (string)($_POST['password_confirmation'] ?? '');
     if ($name === '' || strlen($name) > 100) {
@@ -190,12 +337,16 @@ function roadqa_setup_admin(PDO $db): void
         roadqa_flash('error', $passwordErrors[0] ?? 'Password confirmation does not match.');
         roadqa_redirect('setup');
     }
+    if (!roadqa_verify_admin_setup_code(trim((string)($_POST['setup_code'] ?? '')))) {
+        roadqa_flash('error', 'The verification code is invalid, expired, or has used all attempts.');
+        roadqa_redirect('setup');
+    }
 
     roadqa_begin_write_transaction($db);
     try {
         roadqa_lock_initial_admin_setup($db);
         if (roadqa_has_admin($db)) {
-            $db->exec('ROLLBACK');
+            $db->rollBack();
             roadqa_flash('error', 'Administrator setup is already complete.');
             roadqa_redirect('login');
         }

@@ -17,7 +17,20 @@ function roadqa_engine_base(): string
         || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
         throw new RuntimeException('ROADQA_ENGINE_URL must be an absolute HTTP(S) URL without credentials.');
     }
+    $host = strtolower((string)$parts['host']);
+    if (($parts['scheme'] ?? '') !== 'https' && !in_array($host, ['127.0.0.1', 'localhost'], true)) {
+        throw new RuntimeException('ROADQA_ENGINE_URL must use HTTPS except for a localhost development service.');
+    }
     return $base;
+}
+
+function roadqa_engine_token(): string
+{
+    $token = roadqa_env('ROADQA_ENGINE_TOKEN', '') ?? '';
+    if (preg_match('/\A[A-Za-z0-9._~-]{32,}\z/', $token) !== 1) {
+        throw new RuntimeException('Set ROADQA_ENGINE_TOKEN to the shared server-side token (at least 32 URL-safe characters).');
+    }
+    return $token;
 }
 
 function roadqa_engine_request(string $method, string $path, ?array $payload = null): array
@@ -33,7 +46,7 @@ function roadqa_engine_json_request(string $method, string $path, ?array $payloa
 {
     $base = roadqa_engine_base();
     $body = $payload === null ? '' : json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
-    $headers = "Accept: application/json\r\n";
+    $headers = "Accept: application/json\r\nAuthorization: Bearer " . roadqa_engine_token() . "\r\n";
     if ($payload !== null) {
         $headers .= "Content-Type: application/json\r\n";
     }
@@ -114,7 +127,10 @@ function roadqa_validate_uploaded_label(
         CURLOPT_CONNECTTIMEOUT => 15,
         CURLOPT_TIMEOUT => 600,
         CURLOPT_FOLLOWLOCATION => false,
-        CURLOPT_HTTPHEADER => ['Accept: application/json'],
+        CURLOPT_HTTPHEADER => [
+            'Accept: application/json',
+            'Authorization: Bearer ' . roadqa_engine_token(),
+        ],
     ]);
     $response = curl_exec($handle);
     $curlError = curl_error($handle);

@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -42,7 +43,23 @@ class FakeAdapter:
 
 class ApiTests(unittest.TestCase):
     def setUp(self):
-        self.client = TestClient(api.app)
+        self.token = "test-" + "x" * 32
+        self.engine_token = patch.dict(os.environ, {"ROADQA_ENGINE_TOKEN": self.token})
+        self.engine_token.start()
+        self.addCleanup(self.engine_token.stop)
+        self.client = TestClient(api.app, headers={"Authorization": f"Bearer {self.token}"})
+
+    def test_api_routes_require_a_bearer_token(self):
+        unauthenticated = TestClient(api.app).get("/api/ruleset")
+        self.assertEqual(unauthenticated.status_code, 401)
+
+        invalid = TestClient(api.app, headers={"Authorization": "Bearer incorrect"}).get("/api/ruleset")
+        self.assertEqual(invalid.status_code, 401)
+
+    def test_protected_routes_fail_closed_without_server_token(self):
+        with patch.dict(os.environ, {"ROADQA_ENGINE_TOKEN": ""}):
+            response = self.client.get("/api/ruleset")
+        self.assertEqual(response.status_code, 503)
 
     def test_validate_label_upload_endpoint(self):
         label = {"attributes": {"frames": [{"annotations": []}], "links": []}}

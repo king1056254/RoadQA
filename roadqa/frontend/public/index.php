@@ -44,7 +44,7 @@ if ($configProblems) {
     foreach ($configProblems as $problem) {
         echo '<li>' . roadqa_h($problem) . '</li>';
     }
-    echo '</ul><p class="auth-hint">See the deployment section in the project README. Do not expose this page publicly until setup is complete.</p></section>';
+    echo '</ul><p class="auth-hint">Set these values in app/config.php or the web server environment. On InfinityFree, import the RoadQA MySQL schema before opening the site. Do not expose the portal publicly until setup is complete.</p></section>';
     roadqa_page_end();
     exit;
 }

@@ -1,5 +1,5 @@
 from __future__ import annotations
-import sqlite3, json, time
+import json, os, sqlite3, time
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -29,8 +29,11 @@ CREATE TABLE sync_history(id INTEGER PRIMARY KEY, ts REAL NOT NULL, dataset_id I
 """}
 
 
-def connect(path: str | Path = "roadqa.db") -> sqlite3.Connection:
-    con = sqlite3.connect(str(path))
+def connect(path: str | Path | None = None) -> sqlite3.Connection:
+    database_path = Path(path) if path is not None else Path(os.getenv("ROADQA_DB_PATH", "roadqa.db"))
+    if str(database_path) != ":memory:":
+        database_path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(str(database_path))
     con.execute("PRAGMA foreign_keys=ON")
     con.row_factory = sqlite3.Row
     migrate(con)

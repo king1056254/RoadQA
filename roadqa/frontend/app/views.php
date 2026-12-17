@@ -98,20 +98,35 @@ function roadqa_render_auth(PDO $db, string $page, ?array $flash, ?string $error
     echo '<section class="auth-card">';
     roadqa_render_flash($flash, $error);
     if ($page === 'setup' && !roadqa_has_admin($db)) {
-        $tokenConfigured = strlen(roadqa_env('ROADQA_ADMIN_SETUP_TOKEN', '') ?? '') >= 24;
         echo '<span class="eyebrow">SECURE INITIALIZATION</span><h2>Create your administrator account</h2>';
-        echo '<p class="auth-intro">This one-time setup is available only before the first administrator is created. Keep the setup token on the server.</p>';
-        if (!$tokenConfigured) {
-            echo '<div class="alert alert-error">Set <code>ROADQA_ADMIN_SETUP_TOKEN</code> on the server (at least 24 characters) before creating the first admin.</div>';
-        } else {
+        echo '<p class="auth-intro">Enter the email address you will use to sign in. A one-time code will be sent from the configured Gmail account and expires after 10 minutes.</p>';
+        if (!roadqa_setup_mail_ready()) {
+            echo '<div class="alert alert-error">Email delivery is not configured. Update the private <code>frontend/app/config.local.php</code> file for Laragon, then reload this page.</div><ul class="setup-list">';
+            foreach (roadqa_setup_mail_problems() as $problem) {
+                echo '<li>' . roadqa_h($problem) . '</li>';
+            }
+            echo '</ul><p class="auth-hint">Never paste your Google App Password into the browser or a message.</p>';
+        } elseif (roadqa_setup_code_pending()) {
+            $setupEmail = roadqa_setup_code_email() ?? '';
             echo '<form method="post" action="index.php?page=setup" class="form-stack">';
             echo roadqa_csrf_field() . '<input type="hidden" name="action" value="setup_admin">';
+            echo '<p class="form-help">The verification code is bound to this email address.</p>';
             echo roadqa_form_field('Administrator name', 'display_name', 'text', '', 'Required', 'required maxlength="100" autocomplete="name"');
-            echo roadqa_form_field('Work email', 'email', 'email', '', 'admin@company.com', 'required maxlength="254" autocomplete="email"');
-            echo roadqa_form_field('One-time setup token', 'setup_token', 'password', '', 'Server setup token', 'required autocomplete="off"');
-            echo roadqa_form_field('Password', 'password', 'password', '', 'At least 12 characters', 'required minlength="12" autocomplete="new-password"');
-            echo roadqa_form_field('Confirm password', 'password_confirmation', 'password', '', 'Repeat password', 'required minlength="12" autocomplete="new-password"');
+            echo roadqa_form_field('Administrator email', 'email', 'email', $setupEmail, 'you@example.com', 'required readonly maxlength="254" autocomplete="email"');
+            echo roadqa_form_field('Email verification code', 'setup_code', 'text', '', '8-digit code', 'required inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code"');
+            echo roadqa_form_field('Password', 'password', 'password', '', 'At least 6 characters', 'required minlength="6" autocomplete="new-password"');
+            echo roadqa_form_field('Confirm password', 'password_confirmation', 'password', '', 'Repeat password', 'required minlength="6" autocomplete="new-password"');
             echo '<button class="button button-primary button-block" type="submit">Create administrator</button></form>';
+            echo '<form method="post" action="index.php?page=setup" class="form-stack">';
+            echo roadqa_csrf_field() . '<input type="hidden" name="action" value="send_admin_setup_code">';
+            echo roadqa_form_field('Send a new code to', 'email', 'email', $setupEmail, 'you@example.com', 'required maxlength="254" autocomplete="email"');
+            echo '<button class="button button-secondary button-block" type="submit">Send a new code</button></form>';
+        } else {
+            echo '<p class="auth-intro">Request a one-time verification code before creating the first administrator.</p>';
+            echo '<form method="post" action="index.php?page=setup" class="form-stack">';
+            echo roadqa_csrf_field() . '<input type="hidden" name="action" value="send_admin_setup_code">';
+            echo roadqa_form_field('Administrator email', 'email', 'email', roadqa_setup_default_email(), 'you@example.com', 'required maxlength="254" autocomplete="email"');
+            echo '<button class="button button-primary button-block" type="submit">Email me a verification code</button></form>';
         }
         echo '<p class="auth-switch"><a href="index.php?page=login">Return to sign in</a></p>';
     } else {
@@ -123,14 +138,16 @@ function roadqa_render_auth(PDO $db, string $page, ?array $flash, ?string $error
         echo roadqa_form_field('Password', 'password', 'password', '', 'Enter your password', 'required autocomplete="current-password"');
         echo '<button class="button button-primary button-block" type="submit">Sign in</button></form>';
         if (!roadqa_has_admin($db)) {
-            $tokenConfigured = strlen(roadqa_env('ROADQA_ADMIN_SETUP_TOKEN', '') ?? '') >= 24;
-            if ($tokenConfigured) {
+            if (roadqa_setup_mail_ready()) {
                 echo '<p class="auth-switch">First time here? <a href="index.php?page=setup">Set up the first administrator</a></p>';
             } else {
-                echo '<p class="auth-hint">Initial admin setup is unavailable until the server setup token is configured.</p>';
+                echo '<p class="auth-hint">First-admin email setup needs private server configuration. Open <code>frontend/app/config.local.php</code> and set the Gmail sender username and Google App Password. The admin recipient is entered during setup.</p>';
             }
         } else {
             echo '<p class="auth-hint">Tasker accounts are provisioned by an administrator. Contact your team admin if you need access.</p>';
+            if (roadqa_admin_login_uses_smtp_sender($db)) {
+                echo '<p class="auth-hint">This administrator account was created before email entry was available. Sign in with the Gmail sender email configured on the server and the password you created.</p>';
+            }
         }
     }
     echo '</section>';
@@ -667,8 +684,8 @@ function roadqa_render_change_password(): void
     echo '<section class="panel narrow-panel"><form method="post" action="index.php?page=change-password" class="form-stack">';
     echo roadqa_csrf_field() . '<input type="hidden" name="action" value="change_password">';
     echo roadqa_form_field('Current password', 'current_password', 'password', '', 'Temporary or current password', 'required autocomplete="current-password"');
-    echo roadqa_form_field('New password', 'password', 'password', '', 'At least 12 characters', 'required minlength="12" autocomplete="new-password"');
-    echo roadqa_form_field('Confirm new password', 'password_confirmation', 'password', '', 'Repeat new password', 'required minlength="12" autocomplete="new-password"');
+    echo roadqa_form_field('New password', 'password', 'password', '', 'At least 6 characters', 'required minlength="6" autocomplete="new-password"');
+    echo roadqa_form_field('Confirm new password', 'password_confirmation', 'password', '', 'Repeat new password', 'required minlength="6" autocomplete="new-password"');
     echo '<button class="button button-primary" type="submit">Update password</button></form></section>';
 }
 
