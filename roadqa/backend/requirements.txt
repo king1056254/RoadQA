@@ -1,9 +1,0 @@
-fastapi
-uvicorn
-pydantic>=2
-segments-ai
-keyring
-numpy
-opencv-python-headless
-pytest
-python-multipart
